@@ -1,0 +1,14 @@
+services:
+  econsular-monitor:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: econsular-monitor
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      HOST: 0.0.0.0
+      PLAYWRIGHT_HEADLESS: "true"
+    restart: unless-stopped

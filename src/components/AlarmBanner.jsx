@@ -1,6 +1,7 @@
 import React from "react";
+import { getText } from "../i18n";
 
-export function AlarmBanner({ active, onStopAlarm }) {
+export function AlarmBanner({ active, onStopAlarm, language }) {
   if (!active) return null;
 
   return (
@@ -8,12 +9,12 @@ export function AlarmBanner({ active, onStopAlarm }) {
       <div className="alarm-info">
         <span className="alarm-icon">🚨</span>
         <div>
-          <h3>HORÁRIO DISPONÍVEL!</h3>
-          <p>Sua vaga foi encontrada. Finalize o agendamento no e-Consular!</p>
+          <h3>{getText(language, "alarmTitle")}</h3>
+          <p>{getText(language, "alarmText")}</p>
         </div>
       </div>
       <button className="btn btn-warning" onClick={onStopAlarm}>
-        Já Recebi o Agendamento (Parar Alarme)
+        {getText(language, "stopAlarm")}
       </button>
     </div>
   );

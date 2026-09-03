@@ -54,6 +54,47 @@ body {
   font-size: 0.8rem;
 }
 
+.header-controls {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.language-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+}
+
+.language-picker select {
+  min-height: 36px;
+  padding: 6px 28px 6px 8px;
+  background: var(--panel-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  color: var(--text-color);
+  font: inherit;
+  cursor: pointer;
+}
+
+.language-picker select:focus {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .status-badge {
   display: flex;
   align-items: center;
@@ -91,6 +132,15 @@ body {
   font-size: 1rem;
   font-weight: 600;
   margin-top: 6px;
+}
+
+.status-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 10px;
+  color: var(--text-muted);
+  font-size: 0.75rem;
 }
 
 .status-card.status-running {
@@ -177,7 +227,9 @@ body {
   border-radius: 6px;
   font-weight: bold;
   cursor: pointer;
-  transition: filter 0.15s ease, opacity 0.15s ease;
+  transition:
+    filter 0.15s ease,
+    opacity 0.15s ease;
 }
 .btn:not(:disabled):hover {
   filter: brightness(1.1);
@@ -262,6 +314,12 @@ body {
   .app-header {
     align-items: flex-start;
     gap: 12px;
+  }
+
+  .header-controls {
+    align-items: flex-end;
+    flex-direction: column;
+    gap: 8px;
   }
 
   .app-header h1 {

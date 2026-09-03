@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from "react";
+import { getText, translateLog } from "../i18n";
 
-export function Terminal({ logs }) {
+export function Terminal({ logs, language }) {
   const endRef = useRef(null);
 
   useEffect(() => {
@@ -9,14 +10,14 @@ export function Terminal({ logs }) {
 
   return (
     <div className="terminal-container">
-      <div className="terminal-header">PAINEL DE LOGS DO MONITOR</div>
+      <div className="terminal-header">{getText(language, "logsTitle")}</div>
       <div className="terminal-body">
         {logs.length === 0 ? (
-          <div className="empty-log">Aguardando início das operações...</div>
+          <div className="empty-log">{getText(language, "waitingLogs")}</div>
         ) : (
           logs.map((log, i) => (
             <div key={i} className="log-line">
-              {log}
+              {translateLog(log, language)}
             </div>
           ))
         )}

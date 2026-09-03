@@ -13,12 +13,12 @@ export function setupWebSocket(server) {
   }
 
   function emitStatus(statusObj) {
-    const timestamp = new Date().toLocaleTimeString("pt-BR");
+    const timestamp = new Date().toISOString();
     broadcast({ type: "status", data: { ...statusObj, timestamp } });
   }
 
   function emitLog(message) {
-    const timestamp = new Date().toLocaleTimeString("pt-BR");
+    const timestamp = new Date().toISOString();
     broadcast({ type: "log", message: `[${timestamp}] ${message}` });
   }
 

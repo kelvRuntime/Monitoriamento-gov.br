@@ -1,6 +1,7 @@
 import React from "react";
+import { formatDateTime, getText } from "../i18n";
 
-export function StatusCard({ currentStatus, isRunning }) {
+export function StatusCard({ currentStatus, isRunning, language }) {
   const getStatusClass = () => {
     if (currentStatus.type === "SUCCESS") return "status-success";
     if (currentStatus.type === "ERROR") return "status-error";
@@ -12,14 +13,31 @@ export function StatusCard({ currentStatus, isRunning }) {
   return (
     <div className={`status-card ${getStatusClass()}`}>
       <div className="status-header">
-        <span>STATUS DO SISTEMA</span>
+        <span>{getText(language, "systemStatus")}</span>
         <span className="status-time">
-          {currentStatus.timestamp || "--:--:--"}
+          {currentStatus.timestamp
+            ? formatDateTime(currentStatus.timestamp)
+            : "--:--:--"}
         </span>
       </div>
       <div className="status-message">
-        {currentStatus.text || "Aguardando início..."}
+        {currentStatus.text || getText(language, "waiting")}
       </div>
+      {(currentStatus.cycle || currentStatus.nextCheckAt) && (
+        <div className="status-details">
+          {currentStatus.cycle && (
+            <span>
+              {getText(language, "cycle")}: {currentStatus.cycle}
+            </span>
+          )}
+          {currentStatus.nextCheckAt && (
+            <span>
+              {getText(language, "nextCheck")}:{" "}
+              {formatDateTime(currentStatus.nextCheckAt)}
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 }

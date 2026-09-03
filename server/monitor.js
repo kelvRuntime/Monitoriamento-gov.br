@@ -3,7 +3,27 @@ import { chromium } from "playwright";
 const TEXTOS_SEM_HORARIO = [
   "Não há horários disponíveis no momento. Tente novamente mais tarde!",
   "Il n'y a plus de créneaux disponibles. Réessayez plus tard!",
+  "No appointments are available at this time. Please try again later!",
+  "No time slots available",
 ];
+
+const TEXTOS_DISPONIBILIDADE = [
+  "horário disponível",
+  "horários disponíveis",
+  "créneau disponible",
+  "créneaux disponibles",
+  "available appointment",
+  "available time slot",
+];
+
+const TEXTO_BOTOES_AGENDAMENTO =
+  /confirmar|confirmer|confirm|agendar|agenda|r[ée]server|réserver|reserve|salvar|save|continuar|continuer|continue|avançar|suivant|next/i;
+
+const TEXTO_CONFIRMACAO =
+  /agendamento (realizado|confirmado|conclu[ií]do)|r[ée]servation (confirm[ée]e|r[ée]alis[ée]e)|appointment (confirmed|booked|scheduled)|booking (confirmed|completed)|successfully (booked|scheduled)|sucesso|success/i;
+
+const TEXTO_ERRO_AGENDAMENTO =
+  /erro|error|falha|failed|imposs[ií]vel|impossible|n[ãa]o foi poss[ií]vel|not available|indispon[ií]vel/i;
 
 export class MonitorService {
   constructor(emitStatus, emitLog, onVagaEncontrada) {
@@ -16,6 +36,9 @@ export class MonitorService {
     this.waitResolver = null;
     this.stopNotified = false;
     this.slotFound = false;
+    this.ciclo = 0;
+    this.context = null;
+    this.page = null;
   }
 
   async esperar(ms) {
@@ -27,6 +50,40 @@ export class MonitorService {
         resolve();
       }, ms);
     });
+  }
+
+  async iniciarNavegador(email, senha, urlLogin) {
+    if (this.browser) {
+      await this.browser.close().catch(() => {});
+      this.browser = null;
+    }
+
+    this.emitLog("Iniciando uma nova sessão do Chromium...");
+    this.browser = await chromium.launch({
+      headless:
+        process.env.PLAYWRIGHT_HEADLESS === "true"
+          ? true
+          : (this.headless ?? true),
+    });
+    this.browser.on("disconnected", () => {
+      this.emitLog("Chromium foi desconectado; recuperação será tentada.");
+    });
+
+    this.context = await this.browser.newContext();
+    this.page = await this.context.newPage();
+    this.page.on("close", () => {
+      this.emitLog("Página do Chromium foi fechada inesperadamente.");
+    });
+    this.page.on("pageerror", (error) =>
+      this.emitLog(`Erro JavaScript na página: ${error.message}`),
+    );
+    this.page.on("requestfailed", (request) =>
+      this.emitLog(
+        `Requisição falhou: ${request.method()} ${request.url()} (${request.failure()?.errorText || "erro desconhecido"})`,
+      ),
+    );
+
+    await this.fazerLogin(this.page, email, senha, urlLogin);
   }
 
   async fazerLogin(page, email, senha, urlLogin) {
@@ -78,82 +135,257 @@ export class MonitorService {
 
     const textPagina = await page.innerText("body");
     const semHorario = TEXTOS_SEM_HORARIO.some((texto) =>
-      textPagina.includes(texto),
+      textPagina.toLocaleLowerCase().includes(texto.toLocaleLowerCase()),
     );
+    if (semHorario) {
+      this.emitLog("Página confirmou que não há horários disponíveis.");
+      return false;
+    }
+
+    const temTextoDisponivel = TEXTOS_DISPONIBILIDADE.some((texto) =>
+      textPagina.toLocaleLowerCase().includes(texto),
+    );
+    const selectsVisiveis = page.locator("select:visible");
+    const quantidadeSelects = await selectsVisiveis.count();
+    const temOpcaoDisponivel = await this.temOpcaoSelecionavel(selectsVisiveis);
+
+    if (!temTextoDisponivel && !temOpcaoDisponivel) {
+      this.emitLog(
+        "A página não confirmou disponibilidade nem exibiu selects de horário.",
+      );
+      return false;
+    }
+
     this.emitLog(
-      semHorario
-        ? "Página confirmou que não há horários disponíveis."
-        : "Texto de horários indisponíveis não encontrado; revisar a página.",
+      `Disponibilidade detectada (${quantidadeSelects} select(s) visível(is)).`,
     );
-    return !semHorario;
+    await this.selecionarHorario(page);
+    const resultado = await this.confirmarAgendamento(page);
+    return { detected: true, ...resultado };
+  }
+
+  async temOpcaoSelecionavel(selects) {
+    for (let index = 0; index < (await selects.count()); index += 1) {
+      const options = selects.nth(index).locator("option");
+      for (
+        let optionIndex = 0;
+        optionIndex < (await options.count());
+        optionIndex += 1
+      ) {
+        const option = options.nth(optionIndex);
+        const value = await option.getAttribute("value");
+        const text = (await option.innerText()).trim();
+        if (
+          value &&
+          text &&
+          !/selecion|select|escolh|chois|choose/i.test(text)
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  async selecionarHorario(page) {
+    const selects = page.locator("select:visible");
+    let selecionados = 0;
+
+    for (let index = 0; index < (await selects.count()); index += 1) {
+      const select = selects.nth(index);
+      const options = select.locator("option");
+      let valorSelecionavel = null;
+
+      for (
+        let optionIndex = 0;
+        optionIndex < (await options.count());
+        optionIndex += 1
+      ) {
+        const option = options.nth(optionIndex);
+        const value = await option.getAttribute("value");
+        const text = (await option.innerText()).trim();
+        if (
+          value &&
+          text &&
+          !/selecion|select|escolh|chois|choose/i.test(text)
+        ) {
+          valorSelecionavel = { value, text };
+          break;
+        }
+      }
+
+      if (valorSelecionavel) {
+        await select.selectOption(valorSelecionavel.value);
+        selecionados += 1;
+        this.emitLog(
+          `Opção ${selecionados} selecionada: ${valorSelecionavel.text}`,
+        );
+        await page.waitForTimeout(500);
+      }
+    }
+
+    if (selecionados === 0) {
+      this.emitLog("Nenhuma opção selecionável foi encontrada no calendário.");
+    }
+  }
+
+  async confirmarAgendamento(page) {
+    const candidatos = [
+      page.getByRole("button", { name: TEXTO_BOTOES_AGENDAMENTO }),
+      page.locator('input[type="submit"], input[type="button"]'),
+      page.locator("button"),
+      page.locator('[role="button"]'),
+    ];
+
+    for (const candidato of candidatos) {
+      const quantidade = await candidato.count();
+      for (let index = 0; index < quantidade; index += 1) {
+        const botao = candidato.nth(index);
+        if (!(await botao.isVisible()) || !(await botao.isEnabled())) continue;
+
+        const texto = [
+          await botao.innerText().catch(() => ""),
+          await botao.getAttribute("value"),
+          await botao.getAttribute("aria-label"),
+          await botao.getAttribute("title"),
+        ]
+          .filter(Boolean)
+          .join(" ");
+
+        if (TEXTO_BOTOES_AGENDAMENTO.test(texto)) {
+          this.emitLog(`Botão de agendamento clicado: ${texto.trim()}`);
+          await Promise.all([
+            page
+              .waitForLoadState("domcontentloaded", { timeout: 10000 })
+              .catch(() => {}),
+            botao.click(),
+          ]);
+          await page.waitForTimeout(1500);
+
+          const resultado = await this.verificarConfirmacao(page);
+          if (resultado.confirmed) {
+            this.emitStatus({
+              text: "✅ AGENDAMENTO CONFIRMADO COM SUCESSO!",
+              type: "SUCCESS",
+            });
+            this.emitLog(`AGENDAMENTO CONFIRMADO. Página final: ${page.url()}`);
+          } else {
+            this.emitStatus({
+              text: "⚠️ AÇÃO ENVIADA, MAS A CONFIRMAÇÃO NÃO FOI COMPROVADA.",
+              type: "WARNING",
+            });
+            this.emitLog(
+              `Confirmação não comprovada após o clique. Página atual: ${page.url()}`,
+            );
+          }
+          return { clicked: true, ...resultado };
+        }
+      }
+    }
+
+    this.emitLog(
+      "Horário detectado, mas nenhum botão de confirmação reconhecido foi encontrado.",
+    );
+    return { clicked: false, confirmed: false };
+  }
+
+  async verificarConfirmacao(page) {
+    const textoPagina = (await page.innerText("body")).trim();
+    const confirmado =
+      TEXTO_CONFIRMACAO.test(textoPagina) ||
+      /\/((confirmation|confirmed|success|sucesso|confirmation-de-rendez-vous))\b/i.test(
+        page.url(),
+      );
+
+    if (confirmado) return { confirmed: true };
+
+    if (TEXTO_ERRO_AGENDAMENTO.test(textoPagina)) {
+      this.emitLog(
+        "A página retornou uma mensagem de erro após o agendamento.",
+      );
+    } else {
+      this.emitLog(
+        "A página não exibiu uma mensagem conhecida de confirmação.",
+      );
+    }
+    return { confirmed: false };
   }
 
   async start(config) {
     const { email, senha, urlProcesso, intervaloMinutos, headless } = config;
     const urlLogin = "https://ec-portoprincipe.itamaraty.gov.br/login";
+    const intervalo = Number(intervaloMinutos);
+
+    if (!Number.isFinite(intervalo) || intervalo < 1) {
+      this.emitStatus({
+        text: "Intervalo inválido. Use pelo menos 1 minuto.",
+        type: "ERROR",
+      });
+      return;
+    }
 
     this.running = true;
     this.stopNotified = false;
     this.slotFound = false;
+    this.ciclo = 0;
+    this.headless = headless;
     this.emitStatus({ text: "Iniciando o navegador...", type: "INFO" });
     this.emitLog(
       `Monitor configurado para checar a cada ${intervaloMinutos} minuto(s).`,
     );
 
     try {
-      this.browser = await chromium.launch({
-        headless:
-          process.env.PLAYWRIGHT_HEADLESS === "true"
-            ? true
-            : (headless ?? true),
-      });
-      const context = await this.browser.newContext();
-      const page = await context.newPage();
-      page.on("pageerror", (error) =>
-        this.emitLog(`Erro JavaScript na página: ${error.message}`),
-      );
-      page.on("requestfailed", (request) =>
-        this.emitLog(
-          `Requisição falhou: ${request.method()} ${request.url()} (${request.failure()?.errorText || "erro desconhecido"})`,
-        ),
-      );
-
-      await this.fazerLogin(page, email, senha, urlLogin);
+      await this.iniciarNavegador(email, senha, urlLogin);
 
       while (this.running) {
-        let disponivel = false;
+        let resultado = { detected: false, confirmed: false };
+        let houveErro = false;
+        this.ciclo += 1;
+        this.emitLog(`Iniciando ciclo ${this.ciclo} de verificação.`);
 
         try {
-          disponivel = await this.checarHorarios(
-            page,
+          resultado = await this.checarHorarios(
+            this.page,
             urlProcesso,
             email,
             senha,
             urlLogin,
           );
         } catch (err) {
+          houveErro = true;
+          this.emitLog(`Erro durante a verificação: ${err.message}`);
           this.emitStatus({
             text: "Falha de conexão na verificação. Tentando no próximo ciclo.",
             type: "ERROR",
           });
+          if (!this.browser?.isConnected() || this.page?.isClosed()) {
+            await this.iniciarNavegador(email, senha, urlLogin);
+          }
         }
 
-        if (disponivel) {
-          this.emitStatus({
-            text: "🚨 HORÁRIO DISPONÍVEL ENCONTRADO!",
-            type: "SUCCESS",
-          });
+        if (resultado.detected) {
           this.emitLog("Vaga liberada detectada no sistema.");
           this.slotFound = true;
           this.onVagaEncontrada();
           break;
         } else {
+          const proximaVerificacao = new Date(
+            Date.now() + intervalo * 60 * 1000,
+          ).toISOString();
           this.emitStatus({
-            text: `Sem horários no momento. Próxima checagem em ${intervaloMinutos} min.`,
-            type: "INFO",
+            text: houveErro
+              ? `Erro temporário. Nova tentativa em ${intervalo} min.`
+              : `Sem horários no momento. Próxima checagem em ${intervalo} min.`,
+            type: houveErro ? "ERROR" : "INFO",
+            cycle: this.ciclo,
+            nextCheckAt: proximaVerificacao,
           });
-          this.emitLog("Sem horários disponíveis nesta verificação.");
-          await this.esperar(intervaloMinutos * 60 * 1000);
+          this.emitLog(
+            houveErro
+              ? `Ciclo ${this.ciclo} terminou com erro; próxima tentativa agendada.`
+              : `Ciclo ${this.ciclo} concluído; sem horários disponíveis.`,
+          );
+          await this.esperar(intervalo * 60 * 1000);
         }
       }
     } catch (error) {
@@ -178,6 +410,8 @@ export class MonitorService {
     if (closeBrowser && this.browser) {
       const browser = this.browser;
       this.browser = null;
+      this.page = null;
+      this.context = null;
       await browser.close();
     }
 

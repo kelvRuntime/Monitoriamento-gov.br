@@ -1,6 +1,7 @@
 import React, { useState } from "react";
+import { getText } from "../i18n";
 
-export function ConfigForm({ isRunning, onStart, onStop }) {
+export function ConfigForm({ isRunning, onStart, onStop, language }) {
   const [formData, setFormData] = useState({
     email: "Redvilangela83@gmail.com",
     senha: "Angela1997",
@@ -27,7 +28,7 @@ export function ConfigForm({ isRunning, onStart, onStop }) {
     <form className="config-form" onSubmit={handleSubmit}>
       <div className="form-grid">
         <div className="field">
-          <label>E-mail</label>
+          <label>{getText(language, "email")}</label>
           <input
             type="email"
             name="email"
@@ -39,7 +40,7 @@ export function ConfigForm({ isRunning, onStart, onStop }) {
         </div>
 
         <div className="field">
-          <label>Senha</label>
+          <label>{getText(language, "password")}</label>
           <input
             type="password"
             name="senha"
@@ -51,7 +52,7 @@ export function ConfigForm({ isRunning, onStart, onStop }) {
         </div>
 
         <div className="field full-width">
-          <label>URL / ID do Processo</label>
+          <label>{getText(language, "processUrl")}</label>
           <input
             type="text"
             name="urlProcesso"
@@ -62,7 +63,7 @@ export function ConfigForm({ isRunning, onStart, onStop }) {
         </div>
 
         <div className="field">
-          <label>Intervalo (Minutos)</label>
+          <label>{getText(language, "interval")}</label>
           <input
             type="number"
             name="intervaloMinutos"
@@ -82,14 +83,14 @@ export function ConfigForm({ isRunning, onStart, onStop }) {
               checked={formData.headless}
               onChange={handleChange}
             />
-            Modo Oculto (Headless)
+            {getText(language, "hiddenMode")}
           </label>
         </div>
       </div>
 
       <div className="actions">
         <button type="submit" className="btn btn-primary" disabled={isRunning}>
-          Iniciar
+          {getText(language, "start")}
         </button>
         <button
           type="button"
@@ -97,7 +98,7 @@ export function ConfigForm({ isRunning, onStart, onStop }) {
           onClick={onStop}
           disabled={!isRunning}
         >
-          Parar
+          {getText(language, "stop")}
         </button>
       </div>
     </form>

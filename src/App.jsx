@@ -6,10 +6,14 @@ import { Terminal } from "./components/Terminal";
 import { AlarmBanner } from "./components/AlarmBanner";
 import { useSocket } from "./hooks/useSocket";
 import { useAudioAlarm } from "./hooks/useAudioAlarm";
+import { getText, translateStatus } from "./i18n";
 
 export function App() {
+  const [language, setLanguage] = useState(
+    () => localStorage.getItem("econsular-language") || "pt",
+  );
   const [currentStatus, setCurrentStatus] = useState({
-    text: "Sistema pronto.",
+    text: getText(language, "statusReady"),
     type: "INFO",
     timestamp: "",
   });
@@ -24,6 +28,12 @@ export function App() {
     setCurrentStatus(statusObj);
   }, []);
 
+  const changeLanguage = (nextLanguage) => {
+    setLanguage(nextLanguage);
+    localStorage.setItem("econsular-language", nextLanguage);
+    setCurrentStatus((status) => translateStatus(status, nextLanguage));
+  };
+
   const { logs, isRunning, sendStart, sendStop } = useSocket(
     handleAlerta,
     handleStatusUpdate,
@@ -36,15 +46,28 @@ export function App() {
 
   return (
     <div className="app-container">
-      <Header isRunning={isRunning} />
-      <AlarmBanner active={alarmActive} onStopAlarm={stopAlarm} />
-      <StatusCard currentStatus={currentStatus} isRunning={isRunning} />
+      <Header
+        isRunning={isRunning}
+        language={language}
+        onLanguageChange={changeLanguage}
+      />
+      <AlarmBanner
+        active={alarmActive}
+        onStopAlarm={stopAlarm}
+        language={language}
+      />
+      <StatusCard
+        currentStatus={translateStatus(currentStatus, language)}
+        isRunning={isRunning}
+        language={language}
+      />
       <ConfigForm
         isRunning={isRunning}
         onStart={handleStart}
         onStop={sendStop}
+        language={language}
       />
-      <Terminal logs={logs} />
+      <Terminal logs={logs} language={language} />
     </div>
   );
 }

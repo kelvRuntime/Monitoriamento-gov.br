@@ -3,10 +3,9 @@ import { getText } from "../i18n";
 
 export function ConfigForm({ isRunning, onStart, onStop, language }) {
   const [formData, setFormData] = useState({
-    email: "Redvilangela83@gmail.com",
-    senha: "Angela1997",
-    urlProcesso:
-      "https://ec-portoprincipe.itamaraty.gov.br/process?id=6a729295501add00133a7a3c",
+    email: "",
+    senha: "",
+    urlProcesso: "",
     intervaloMinutos: 4,
     headless: false,
   });
@@ -25,14 +24,14 @@ export function ConfigForm({ isRunning, onStart, onStop, language }) {
   };
 
   return (
-    <form className="config-form" onSubmit={handleSubmit}>
+    <form className="config-form" onSubmit={handleSubmit} autoComplete="off">
       <div className="form-grid">
         <div className="field">
           <label>{getText(language, "email")}</label>
           <input
             type="email"
             name="email"
-            autoComplete="email"
+            autoComplete="off"
             value={formData.email}
             onChange={handleChange}
             required
@@ -44,7 +43,7 @@ export function ConfigForm({ isRunning, onStart, onStop, language }) {
           <input
             type="password"
             name="senha"
-            autoComplete="current-password"
+            autoComplete="new-password"
             value={formData.senha}
             onChange={handleChange}
             required

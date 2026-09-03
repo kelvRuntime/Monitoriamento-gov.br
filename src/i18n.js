@@ -131,6 +131,29 @@ const LOG_TRADUCOES = {
   },
 };
 
+const LOGS_IMPORTANTES = [
+  /Monitor configurado/i,
+  /Iniciando ciclo/i,
+  /Ciclo .* (concluído|terminou)/i,
+  /sem horários disponíveis/i,
+  /Disponibilidade detectada/i,
+  /Opção .* selecionada/i,
+  /AGENDAMENTO CONFIRMADO/i,
+  /confirmação não comprovada/i,
+  /botão .* agendamento/i,
+  /nenhum botão/i,
+  /nenhuma opção/i,
+  /erro/i,
+  /falha/i,
+  /desconectado/i,
+  /fechada inesperadamente/i,
+];
+
+export function isImportantLog(log) {
+  const message = log.replace(/^\[[^\]]+\] /, "");
+  return LOGS_IMPORTANTES.some((pattern) => pattern.test(message));
+}
+
 export function translateLog(log, language) {
   const timestampMatch = log.match(/^\[([^\]]+)\] /);
   const message = log.slice(timestampMatch?.[0].length || 0);

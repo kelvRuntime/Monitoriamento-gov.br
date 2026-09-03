@@ -1,8 +1,9 @@
 import React, { useEffect, useRef } from "react";
-import { getText, translateLog } from "../i18n";
+import { getText, isImportantLog, translateLog } from "../i18n";
 
 export function Terminal({ logs, language }) {
   const endRef = useRef(null);
+  const visibleLogs = logs.filter(isImportantLog).slice(-100);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -12,10 +13,10 @@ export function Terminal({ logs, language }) {
     <div className="terminal-container">
       <div className="terminal-header">{getText(language, "logsTitle")}</div>
       <div className="terminal-body">
-        {logs.length === 0 ? (
+        {visibleLogs.length === 0 ? (
           <div className="empty-log">{getText(language, "waitingLogs")}</div>
         ) : (
-          logs.map((log, i) => (
+          visibleLogs.map((log, i) => (
             <div key={i} className="log-line">
               {translateLog(log, language)}
             </div>

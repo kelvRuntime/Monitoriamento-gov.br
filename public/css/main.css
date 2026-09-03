@@ -267,7 +267,7 @@ body {
   border-bottom: 1px solid #222;
 }
 .terminal-body {
-  height: 180px;
+  height: 220px;
   padding: 12px;
   overflow-y: auto;
   font-family: monospace;

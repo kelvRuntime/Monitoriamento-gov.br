@@ -34,6 +34,7 @@ export class MonitorService {
     this.emitLog("Navegando para a página de login...");
 
     await page.goto(urlLogin, { waitUntil: "domcontentloaded" });
+    this.emitLog(`Página de login carregada: ${page.url()}`);
     await page.waitForSelector('input[name="email"]', { timeout: 20000 });
     await page.fill('input[name="email"]', email);
     await page.fill('input[name="pass"]', senha);
@@ -43,6 +44,17 @@ export class MonitorService {
       .click();
     this.emitStatus({ text: "Aguardando validação do login...", type: "INFO" });
     await this.esperar(3000);
+    this.emitLog(`Após login: ${page.url()} | título: ${await page.title()}`);
+
+    if (process.env.PLAYWRIGHT_DEBUG_SCREENSHOT === "true") {
+      await page.screenshot({
+        path: "/tmp/econsular-login.png",
+        fullPage: true,
+      });
+      this.emitLog(
+        "Screenshot de diagnóstico salvo em /tmp/econsular-login.png.",
+      );
+    }
   }
 
   async checarHorarios(page, urlAgendamento, email, senha, urlLogin) {
@@ -52,6 +64,7 @@ export class MonitorService {
     });
     await page.goto(urlAgendamento, { waitUntil: "domcontentloaded" });
     await this.esperar(2000);
+    this.emitLog(`Página de agendamento: ${page.url()}`);
 
     if (page.url().includes("/login")) {
       this.emitStatus({
@@ -66,6 +79,11 @@ export class MonitorService {
     const textPagina = await page.innerText("body");
     const semHorario = TEXTOS_SEM_HORARIO.some((texto) =>
       textPagina.includes(texto),
+    );
+    this.emitLog(
+      semHorario
+        ? "Página confirmou que não há horários disponíveis."
+        : "Texto de horários indisponíveis não encontrado; revisar a página.",
     );
     return !semHorario;
   }
@@ -91,6 +109,14 @@ export class MonitorService {
       });
       const context = await this.browser.newContext();
       const page = await context.newPage();
+      page.on("pageerror", (error) =>
+        this.emitLog(`Erro JavaScript na página: ${error.message}`),
+      );
+      page.on("requestfailed", (request) =>
+        this.emitLog(
+          `Requisição falhou: ${request.method()} ${request.url()} (${request.failure()?.errorText || "erro desconhecido"})`,
+        ),
+      );
 
       await this.fazerLogin(page, email, senha, urlLogin);
 

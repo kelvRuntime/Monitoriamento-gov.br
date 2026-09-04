@@ -16,7 +16,7 @@ export function StatusCard({ currentStatus, isRunning, language }) {
         <span>{getText(language, "systemStatus")}</span>
         <span className="status-time">
           {currentStatus.timestamp
-            ? formatDateTime(currentStatus.timestamp)
+            ? formatDateTime(currentStatus.timestamp, language)
             : "--:--:--"}
         </span>
       </div>
@@ -33,7 +33,7 @@ export function StatusCard({ currentStatus, isRunning, language }) {
           {currentStatus.nextCheckAt && (
             <span>
               {getText(language, "nextCheck")}:{" "}
-              {formatDateTime(currentStatus.nextCheckAt)}
+              {formatDateTime(currentStatus.nextCheckAt, language)}
             </span>
           )}
         </div>

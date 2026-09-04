@@ -3,30 +3,28 @@ import { MonitorService } from "./monitor.js";
 
 export function setupWebSocket(server) {
   const wss = new WebSocketServer({ server });
-  let monitorInstance = null;
-
-  function broadcast(data) {
-    const payload = JSON.stringify(data);
-    wss.clients.forEach((client) => {
-      if (client.readyState === 1) client.send(payload);
-    });
-  }
-
-  function emitStatus(statusObj) {
-    const timestamp = new Date().toISOString();
-    broadcast({ type: "status", data: { ...statusObj, timestamp } });
-  }
-
-  function emitLog(message) {
-    const timestamp = new Date().toISOString();
-    broadcast({ type: "log", message: `[${timestamp}] ${message}` });
-  }
-
-  function onVagaEncontrada() {
-    broadcast({ type: "ALERTA_VAGA" });
-  }
 
   wss.on("connection", (ws) => {
+    let monitorInstance = null;
+
+    function send(data) {
+      if (ws.readyState === 1) ws.send(JSON.stringify(data));
+    }
+
+    function emitStatus(statusObj) {
+      const timestamp = new Date().toISOString();
+      send({ type: "status", data: { ...statusObj, timestamp } });
+    }
+
+    function emitLog(message) {
+      const timestamp = new Date().toISOString();
+      send({ type: "log", message: `[${timestamp}] ${message}` });
+    }
+
+    function onVagaEncontrada() {
+      send({ type: "ALERTA_VAGA" });
+    }
+
     ws.on("message", async (message) => {
       let parsed;
 
@@ -61,6 +59,13 @@ export function setupWebSocket(server) {
           await monitorInstance.stop();
           monitorInstance = null;
         }
+      }
+    });
+
+    ws.on("close", async () => {
+      if (monitorInstance) {
+        await monitorInstance.stop();
+        monitorInstance = null;
       }
     });
   });

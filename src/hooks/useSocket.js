@@ -47,6 +47,13 @@ export function useSocket(onAlerta, onStatusUpdate) {
             handleStatusUpdate(data.data);
           } else if (data.type === "ALERTA_VAGA") {
             handleAlerta();
+          } else if (data.type === "error") {
+            setLogs((prev) => [...prev, data.message]);
+            handleStatusUpdate({
+              text: data.message,
+              type: "ERROR",
+              timestamp: new Date().toISOString(),
+            });
           }
         } catch {
           setLogs((prev) => [

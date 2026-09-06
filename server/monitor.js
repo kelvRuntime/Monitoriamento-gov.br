@@ -16,14 +16,32 @@ const TEXTOS_DISPONIBILIDADE = [
   "available time slot",
 ];
 
-const TEXTO_BOTOES_AGENDAMENTO =
-  /confirmar|confirmer|confirm|agendar|agenda|r[ée]server|réserver|reserve|salvar|save|continuar|continuer|continue|avançar|suivant|next/i;
+const TEXTO_BOTAO_ABRIR_AGENDAMENTO =
+  /agendar|prendre\s+un\s+r[ée]ndez-vous|book(?:\s+appointment)?|make\s+an\s+appointment/i;
+const TEXTO_BOTAO_CONFIRMAR = /^\s*(sim|oui|yes)\s*$/i;
 
 const TEXTO_CONFIRMACAO =
-  /agendamento (realizado|confirmado|conclu[ií]do)|r[ée]servation (confirm[ée]e|r[ée]alis[ée]e)|appointment (confirmed|booked|scheduled)|booking (confirmed|completed)|successfully (booked|scheduled)|sucesso|success/i;
+  /agendamento (realizado|confirmado|conclu[ií]do)|serviço consular está agendado|r[ée]servation (confirm[ée]e|r[ée]alis[ée]e)|rendez-vous est fixé|appointment (confirmed|booked|scheduled)|booking (confirmed|completed)|successfully (booked|scheduled)|sucesso|success/i;
 
 const TEXTO_ERRO_AGENDAMENTO =
   /erro|error|falha|failed|imposs[ií]vel|impossible|n[ãa]o foi poss[ií]vel|not available|indispon[ií]vel/i;
+
+export function textoIndicaBotaoAgendamento(texto) {
+  return TEXTO_BOTAO_ABRIR_AGENDAMENTO.test(texto);
+}
+
+export function textoIndicaConfirmacaoAgendamento(texto) {
+  return TEXTO_BOTAO_CONFIRMAR.test(texto);
+}
+
+export function paginaIndicaConfirmacao(texto, url = "") {
+  return (
+    TEXTO_CONFIRMACAO.test(texto) ||
+    /\/((confirmation|confirmed|success|sucesso|confirmation-de-rendez-vous))\b/i.test(
+      url,
+    )
+  );
+}
 
 export function calcularProximoHorarioTroca(agora = new Date()) {
   const proximo = new Date(agora);
@@ -275,72 +293,105 @@ export class MonitorService {
   }
 
   async confirmarAgendamento(page) {
-    const candidatos = [
-      page.getByRole("button", { name: TEXTO_BOTOES_AGENDAMENTO }),
-      page.locator('input[type="submit"], input[type="button"]'),
-      page.locator("button"),
-      page.locator('[role="button"]'),
-    ];
+    const botoes = page.locator(
+      'button:visible, input[type="submit"]:visible, input[type="button"]:visible, [role="button"]:visible',
+    );
+    let botaoAbrir = null;
+    let textoBotaoAbrir = "";
 
-    for (const candidato of candidatos) {
-      const quantidade = await candidato.count();
-      for (let index = 0; index < quantidade; index += 1) {
-        const botao = candidato.nth(index);
-        if (!(await botao.isVisible()) || !(await botao.isEnabled())) continue;
-
-        const texto = [
-          await botao.innerText().catch(() => ""),
-          await botao.getAttribute("value"),
-          await botao.getAttribute("aria-label"),
-          await botao.getAttribute("title"),
-        ]
-          .filter(Boolean)
-          .join(" ");
-
-        if (TEXTO_BOTOES_AGENDAMENTO.test(texto)) {
-          this.emitLog(`Botão de agendamento clicado: ${texto.trim()}`);
-          await Promise.all([
-            page
-              .waitForLoadState("domcontentloaded", { timeout: 10000 })
-              .catch(() => {}),
-            botao.click(),
-          ]);
-          await page.waitForTimeout(1500);
-
-          const resultado = await this.verificarConfirmacao(page);
-          if (resultado.confirmed) {
-            this.emitStatus({
-              text: "✅ AGENDAMENTO CONFIRMADO COM SUCESSO!",
-              type: "SUCCESS",
-            });
-            this.emitLog(`AGENDAMENTO CONFIRMADO. Página final: ${page.url()}`);
-          } else {
-            this.emitStatus({
-              text: "⚠️ AÇÃO ENVIADA, MAS A CONFIRMAÇÃO NÃO FOI COMPROVADA.",
-              type: "WARNING",
-            });
-            this.emitLog(
-              `Confirmação não comprovada após o clique. Página atual: ${page.url()}`,
-            );
-          }
-          return { clicked: true, ...resultado };
-        }
+    for (let index = 0; index < (await botoes.count()); index += 1) {
+      const botao = botoes.nth(index);
+      if (!(await botao.isEnabled())) continue;
+      const texto = [
+        await botao.innerText().catch(() => ""),
+        await botao.getAttribute("value"),
+        await botao.getAttribute("aria-label"),
+        await botao.getAttribute("title"),
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (textoIndicaBotaoAgendamento(texto)) {
+        botaoAbrir = botao;
+        textoBotaoAbrir = texto;
+        break;
       }
     }
 
+    if (!botaoAbrir) {
+      this.emitLog(
+        "Horário detectado, mas o botão para abrir a confirmação não foi encontrado.",
+      );
+      return { clicked: false, confirmed: false };
+    }
+
+    this.emitLog(`Botão de agendamento clicado: ${textoBotaoAbrir}`);
+    await botaoAbrir.click();
+    await page.waitForTimeout(400);
+
+    const modal = page.locator('.modal.show, [role="dialog"]:visible').last();
+    if (!(await modal.count())) {
+      this.emitLog(
+        "O botão de agendamento foi clicado, mas o modal não abriu.",
+      );
+      return { clicked: false, confirmed: false };
+    }
+
+    const botoesModal = modal.locator(
+      'button:visible, input[type="submit"]:visible, input[type="button"]:visible',
+    );
+    for (let index = 0; index < (await botoesModal.count()); index += 1) {
+      const botao = botoesModal.nth(index);
+      if (!(await botao.isEnabled())) continue;
+      const texto = [
+        await botao.innerText().catch(() => ""),
+        await botao.getAttribute("value"),
+        await botao.getAttribute("aria-label"),
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (!textoIndicaConfirmacaoAgendamento(texto)) continue;
+
+      this.emitLog(`Confirmação do agendamento clicada: ${texto}`);
+      await Promise.all([
+        page
+          .waitForLoadState("domcontentloaded", { timeout: 10000 })
+          .catch(() => {}),
+        botao.click(),
+      ]);
+      await page.waitForTimeout(1500);
+
+      const resultado = await this.verificarConfirmacao(page);
+      if (resultado.confirmed) {
+        this.emitStatus({
+          text: "✅ AGENDAMENTO CONFIRMADO COM SUCESSO!",
+          type: "SUCCESS",
+        });
+        this.emitLog(`AGENDAMENTO CONFIRMADO. Página final: ${page.url()}`);
+      } else {
+        this.emitStatus({
+          text: "⚠️ AÇÃO ENVIADA, MAS A CONFIRMAÇÃO NÃO FOI COMPROVADA.",
+          type: "WARNING",
+        });
+        this.emitLog(
+          `Confirmação não comprovada após o clique. Página atual: ${page.url()}`,
+        );
+      }
+      return { clicked: true, ...resultado };
+    }
+
     this.emitLog(
-      "Horário detectado, mas nenhum botão de confirmação reconhecido foi encontrado.",
+      "Modal de agendamento aberto, mas o botão afirmativo não foi encontrado.",
     );
     return { clicked: false, confirmed: false };
   }
 
   async verificarConfirmacao(page) {
     const textoPagina = (await page.innerText("body")).trim();
-    const confirmado =
-      TEXTO_CONFIRMACAO.test(textoPagina) ||
-      /\/((confirmation|confirmed|success|sucesso|confirmation-de-rendez-vous))\b/i.test(
-        page.url(),
-      );
+    const confirmado = paginaIndicaConfirmacao(textoPagina, page.url());
 
     if (confirmado) return { confirmed: true };
 

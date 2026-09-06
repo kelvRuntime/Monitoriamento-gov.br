@@ -3,7 +3,34 @@ import test from "node:test";
 import {
   calcularProximaVerificacao,
   calcularProximoHorarioTroca,
+  paginaIndicaConfirmacao,
+  textoIndicaBotaoAgendamento,
+  textoIndicaConfirmacaoAgendamento,
 } from "./monitor.js";
+
+test("reconhece os botões afirmativos do modal de agendamento", () => {
+  assert.equal(textoIndicaConfirmacaoAgendamento("Sim"), true);
+  assert.equal(textoIndicaConfirmacaoAgendamento("Oui"), true);
+  assert.equal(textoIndicaConfirmacaoAgendamento("Yes"), true);
+});
+
+test("reconhece os botões de abertura em português e francês", () => {
+  assert.equal(textoIndicaBotaoAgendamento("Agendar"), true);
+  assert.equal(textoIndicaBotaoAgendamento("Prendre un rendez-vous"), true);
+});
+
+test("reconhece a mensagem final real do agendamento", () => {
+  assert.equal(
+    paginaIndicaConfirmacao(
+      "Seu serviço consular está agendado para 05/11/2026, no local de atendimento.",
+    ),
+    true,
+  );
+  assert.equal(
+    paginaIndicaConfirmacao("Votre rendez-vous est fixé le 05/11/2026."),
+    true,
+  );
+});
 
 test("calcula o próximo horário :30 dentro da hora", () => {
   const agora = new Date("2026-09-05T22:10:15.000Z");

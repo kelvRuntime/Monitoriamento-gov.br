@@ -25,6 +25,24 @@ const TEXTO_CONFIRMACAO =
 const TEXTO_ERRO_AGENDAMENTO =
   /erro|error|falha|failed|imposs[ií]vel|impossible|n[ãa]o foi poss[ií]vel|not available|indispon[ií]vel/i;
 
+export function calcularProximoHorarioTroca(agora = new Date()) {
+  const proximo = new Date(agora);
+  proximo.setSeconds(0, 0);
+  const minutosAteTroca = proximo.getMinutes() < 30 ? 30 : 60;
+  proximo.setMinutes(minutosAteTroca, 0, 0);
+  return proximo;
+}
+
+export function calcularProximaVerificacao(agora, intervaloMinutos) {
+  const proximaPorIntervalo = new Date(
+    agora.getTime() + intervaloMinutos * 60 * 1000,
+  );
+  const proximaTroca = calcularProximoHorarioTroca(agora);
+  return proximaPorIntervalo < proximaTroca
+    ? proximaPorIntervalo
+    : proximaTroca;
+}
+
 export class MonitorService {
   constructor(emitStatus, emitLog, onVagaEncontrada) {
     this.emitStatus = emitStatus;
@@ -36,6 +54,7 @@ export class MonitorService {
     this.waitResolver = null;
     this.stopNotified = false;
     this.slotFound = false;
+    this.reviewRequired = false;
     this.ciclo = 0;
     this.context = null;
     this.page = null;
@@ -50,6 +69,23 @@ export class MonitorService {
         resolve();
       }, ms);
     });
+  }
+
+  async esperarProximaVerificacao(intervaloMinutos) {
+    const proximoHorario = calcularProximaVerificacao(
+      new Date(),
+      intervaloMinutos,
+    );
+    const espera = proximoHorario.getTime() - Date.now();
+    this.emitStatus({
+      text: `Próxima checagem às ${proximoHorario.toLocaleTimeString("pt-BR", {
+        hour: "2-digit",
+        minute: "2-digit",
+      })}.`,
+      type: "INFO",
+      nextCheckAt: proximoHorario.toISOString(),
+    });
+    await this.esperar(Math.max(0, espera));
   }
 
   async iniciarNavegador(email, senha, urlLogin) {
@@ -159,7 +195,14 @@ export class MonitorService {
     this.emitLog(
       `Disponibilidade detectada (${quantidadeSelects} select(s) visível(is)).`,
     );
-    await this.selecionarHorario(page);
+    const selecionados = await this.selecionarHorario(page);
+    if (selecionados === 0) {
+      this.emitLog(
+        "Disponibilidade indicada, mas nenhum horário selecionável foi encontrado; nenhum agendamento foi enviado.",
+      );
+      return false;
+    }
+
     const resultado = await this.confirmarAgendamento(page);
     return { detected: true, ...resultado };
   }
@@ -227,6 +270,8 @@ export class MonitorService {
     if (selecionados === 0) {
       this.emitLog("Nenhuma opção selecionável foi encontrada no calendário.");
     }
+
+    return selecionados;
   }
 
   async confirmarAgendamento(page) {
@@ -327,11 +372,12 @@ export class MonitorService {
     this.running = true;
     this.stopNotified = false;
     this.slotFound = false;
+    this.reviewRequired = false;
     this.ciclo = 0;
     this.headless = headless;
     this.emitStatus({ text: "Iniciando o navegador...", type: "INFO" });
     this.emitLog(
-      `Monitor configurado para checar a cada ${intervaloMinutos} minuto(s).`,
+      `Monitor configurado para checar a cada ${intervaloMinutos} minuto(s), priorizando os horários de troca :00 e :30.`,
     );
 
     try {
@@ -363,29 +409,41 @@ export class MonitorService {
           }
         }
 
-        if (resultado.detected) {
+        if (resultado.confirmed) {
           this.emitLog("Vaga liberada detectada no sistema.");
           this.slotFound = true;
           this.onVagaEncontrada();
           break;
+        } else if (resultado.clicked) {
+          this.reviewRequired = true;
+          this.emitStatus({
+            text: "Ação enviada, mas o agendamento precisa de conferência manual.",
+            type: "WARNING",
+            cycle: this.ciclo,
+          });
+          this.emitLog(
+            "Monitoramento pausado para evitar uma segunda tentativa automática sem confirmação.",
+          );
+          break;
         } else {
-          const proximaVerificacao = new Date(
-            Date.now() + intervalo * 60 * 1000,
-          ).toISOString();
+          const proximaVerificacao = calcularProximaVerificacao(
+            new Date(),
+            intervalo,
+          );
           this.emitStatus({
             text: houveErro
-              ? `Erro temporário. Nova tentativa em ${intervalo} min.`
-              : `Sem horários no momento. Próxima checagem em ${intervalo} min.`,
+              ? "Erro temporário. Nova tentativa no próximo horário de troca."
+              : "Sem horários no momento. Próxima checagem no próximo horário de troca.",
             type: houveErro ? "ERROR" : "INFO",
             cycle: this.ciclo,
-            nextCheckAt: proximaVerificacao,
+            nextCheckAt: proximaVerificacao.toISOString(),
           });
           this.emitLog(
             houveErro
               ? `Ciclo ${this.ciclo} terminou com erro; próxima tentativa agendada.`
               : `Ciclo ${this.ciclo} concluído; sem horários disponíveis.`,
           );
-          await this.esperar(intervalo * 60 * 1000);
+          await this.esperarProximaVerificacao(intervalo);
         }
       }
     } catch (error) {
@@ -394,7 +452,9 @@ export class MonitorService {
         type: "ERROR",
       });
     } finally {
-      await this.stop({ closeBrowser: !this.slotFound });
+      await this.stop({
+        closeBrowser: !this.slotFound && !this.reviewRequired,
+      });
     }
   }
 
@@ -420,13 +480,17 @@ export class MonitorService {
     this.emitStatus({
       text: this.slotFound
         ? "Vaga encontrada. Navegador mantido aberto para conferência."
-        : "Monitoramento parado.",
-      type: this.slotFound ? "SUCCESS" : "INFO",
+        : this.reviewRequired
+          ? "Ação enviada. Navegador mantido aberto para conferência."
+          : "Monitoramento parado.",
+      type: this.slotFound || this.reviewRequired ? "SUCCESS" : "INFO",
     });
     this.emitLog(
       this.slotFound
         ? "Monitoramento encerrado; navegador mantido aberto."
-        : "Navegador de automação encerrado.",
+        : this.reviewRequired
+          ? "Monitoramento pausado; navegador mantido aberto para conferência."
+          : "Navegador de automação encerrado.",
     );
   }
 }

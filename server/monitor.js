@@ -26,6 +26,8 @@ const TEXTO_CONFIRMACAO =
 const TEXTO_ERRO_AGENDAMENTO =
   /erro|error|falha|failed|imposs[ií]vel|impossible|n[ãa]o foi poss[ií]vel|not available|indispon[ií]vel/i;
 
+const TEMPO_MAXIMO_CARREGAMENTO_DISPONIBILIDADE = 3000;
+
 export function textoIndicaBotaoAgendamento(texto) {
   return TEXTO_BOTAO_ABRIR_AGENDAMENTO.test(texto);
 }
@@ -174,7 +176,7 @@ export class MonitorService {
       type: "INFO",
     });
     await page.goto(urlAgendamento, { waitUntil: "domcontentloaded" });
-    await this.esperar(2000);
+    await this.aguardarResultadoDaPagina(page);
     this.emitLog(`Página de agendamento: ${page.url()}`);
 
     if (page.url().includes("/login")) {
@@ -184,7 +186,7 @@ export class MonitorService {
       });
       await this.fazerLogin(page, email, senha, urlLogin);
       await page.goto(urlAgendamento, { waitUntil: "domcontentloaded" });
-      await this.esperar(2000);
+      await this.aguardarResultadoDaPagina(page);
     }
 
     const textPagina = await page.innerText("body");
@@ -223,6 +225,35 @@ export class MonitorService {
 
     const resultado = await this.confirmarAgendamento(page);
     return { detected: true, ...resultado };
+  }
+
+  async aguardarResultadoDaPagina(page) {
+    await page
+      .waitForFunction(
+        () => {
+          const texto = document.body?.innerText?.toLocaleLowerCase() || "";
+          const semHorario =
+            texto.includes("não há horários disponíveis") ||
+            texto.includes("no time slots available") ||
+            texto.includes("no appointments are available") ||
+            texto.includes("il n'y a plus de créneaux disponibles");
+          const selectComOpcao = [...document.querySelectorAll("select")].some(
+            (select) =>
+              select.getClientRects().length > 0 &&
+              [...select.options].some(
+                (option) =>
+                  option.value &&
+                  option.textContent?.trim() &&
+                  !/selecion|select|escolh|chois|choose/i.test(
+                    option.textContent,
+                  ),
+              ),
+          );
+          return semHorario || selectComOpcao;
+        },
+        { timeout: TEMPO_MAXIMO_CARREGAMENTO_DISPONIBILIDADE },
+      )
+      .catch(() => {});
   }
 
   async temOpcaoSelecionavel(selects) {
@@ -281,7 +312,7 @@ export class MonitorService {
         this.emitLog(
           `Opção ${selecionados} selecionada: ${valorSelecionavel.text}`,
         );
-        await page.waitForTimeout(500);
+        await page.waitForTimeout(150);
       }
     }
 
@@ -328,7 +359,11 @@ export class MonitorService {
 
     this.emitLog(`Botão de agendamento clicado: ${textoBotaoAbrir}`);
     await botaoAbrir.click();
-    await page.waitForTimeout(400);
+    await page
+      .waitForSelector('.modal.show, [role="dialog"]:visible', {
+        timeout: 3000,
+      })
+      .catch(() => {});
 
     const modal = page.locator('.modal.show, [role="dialog"]:visible').last();
     if (!(await modal.count())) {
@@ -362,7 +397,15 @@ export class MonitorService {
           .catch(() => {}),
         botao.click(),
       ]);
-      await page.waitForTimeout(1500);
+      await page
+        .waitForFunction(
+          () =>
+            /agendamento|rendez-vous|appointment|booking|sucesso|success|erro|error|falha|failed|indisponível|not available/i.test(
+              document.body?.innerText || "",
+            ),
+          { timeout: 5000 },
+        )
+        .catch(() => {});
 
       const resultado = await this.verificarConfirmacao(page);
       if (resultado.confirmed) {

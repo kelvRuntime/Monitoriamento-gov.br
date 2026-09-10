@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   calcularProximaVerificacao,
   calcularProximoHorarioTroca,
+  escolherIndiceHorario,
   paginaIndicaConfirmacao,
   textoIndicaBotaoAgendamento,
   textoIndicaConfirmacaoAgendamento,
@@ -75,4 +76,14 @@ test("mantém o intervalo configurado quando ele chega antes da troca", () => {
     calcularProximaVerificacao(agora, 2).toISOString(),
     "2026-09-05T22:02:00.000Z",
   );
+});
+
+test("ignora a primeira opção quando há mais de um horário", () => {
+  assert.equal(escolherIndiceHorario(3, 0), 1);
+  assert.equal(escolherIndiceHorario(3, 0.99), 2);
+});
+
+test("usa a única opção disponível quando só existe uma", () => {
+  assert.equal(escolherIndiceHorario(1, 0.99), 0);
+  assert.equal(escolherIndiceHorario(0, 0.99), 0);
 });

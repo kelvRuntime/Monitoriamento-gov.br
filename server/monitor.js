@@ -63,6 +63,11 @@ export function calcularProximaVerificacao(agora, intervaloMinutos) {
     : proximaTroca;
 }
 
+export function escolherIndiceHorario(quantidadeOpcoes, aleatorio = Math.random()) {
+  if (quantidadeOpcoes <= 1) return 0;
+  return 1 + Math.floor(aleatorio * (quantidadeOpcoes - 1));
+}
+
 export class MonitorService {
   constructor(emitStatus, emitLog, onVagaEncontrada) {
     this.emitStatus = emitStatus;
@@ -286,7 +291,7 @@ export class MonitorService {
     for (let index = 0; index < (await selects.count()); index += 1) {
       const select = selects.nth(index);
       const options = select.locator("option");
-      let valorSelecionavel = null;
+      const opcoesSelecionaveis = [];
 
       for (
         let optionIndex = 0;
@@ -301,12 +306,15 @@ export class MonitorService {
           text &&
           !/selecion|select|escolh|chois|choose/i.test(text)
         ) {
-          valorSelecionavel = { value, text };
-          break;
+          opcoesSelecionaveis.push({ value, text });
         }
       }
 
-      if (valorSelecionavel) {
+      if (opcoesSelecionaveis.length > 0) {
+        const valorSelecionavel =
+          opcoesSelecionaveis[
+            escolherIndiceHorario(opcoesSelecionaveis.length)
+          ];
         await select.selectOption(valorSelecionavel.value);
         selecionados += 1;
         this.emitLog(

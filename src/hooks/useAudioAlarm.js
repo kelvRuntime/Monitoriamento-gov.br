@@ -10,18 +10,10 @@ export function useAudioAlarm() {
   const initAudio = useCallback(() => {
     if (!audioCtxRef.current) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
       audioCtxRef.current = new AudioCtx();
     }
-
-    const buffer = audioCtxRef.current.createBuffer(1, 1, 22050);
-    const source = audioCtxRef.current.createBufferSource();
-    source.buffer = buffer;
-    source.connect(audioCtxRef.current.destination);
-    source.start(0);
-
     if (audioCtxRef.current.state === "suspended") {
-      void audioCtxRef.current.resume();
+      audioCtxRef.current.resume();
     }
   }, []);
 
@@ -56,7 +48,6 @@ export function useAudioAlarm() {
 
     if (intervalRef.current) clearInterval(intervalRef.current);
 
-    playTone(880, "square", 0.35);
     intervalRef.current = setInterval(() => {
       playTone(880, "square", 0.25);
       const timeout = setTimeout(() => {

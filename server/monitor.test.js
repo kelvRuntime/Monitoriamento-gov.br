@@ -3,7 +3,10 @@ import test from "node:test";
 import {
   calcularProximaVerificacao,
   calcularProximoHorarioTroca,
+  calcularEsperaAteRechecagem,
+  estaNaJanelaDeTroca,
   escolherIndiceHorario,
+  MonitorService,
   paginaIndicaConfirmacao,
   textoIndicaBotaoAgendamento,
   textoIndicaConfirmacaoAgendamento,
@@ -76,6 +79,74 @@ test("mantém o intervalo configurado quando ele chega antes da troca", () => {
     calcularProximaVerificacao(agora, 2).toISOString(),
     "2026-09-05T22:02:00.000Z",
   );
+});
+
+test("mantém o ciclo de quatro minutos sem pular as trocas durante uma hora", () => {
+  const fim = new Date("2026-09-05T23:00:00.000Z");
+  let agora = new Date("2026-09-05T21:58:00.000Z");
+  const verificacoes = [];
+
+  while (agora <= fim) {
+    verificacoes.push(agora.toISOString());
+    const fimDaVerificacao = new Date(agora.getTime() + 1000);
+    agora = calcularProximaVerificacao(fimDaVerificacao, 4);
+  }
+
+  assert.ok(verificacoes.includes("2026-09-05T22:00:00.000Z"));
+  assert.ok(verificacoes.includes("2026-09-05T22:30:00.000Z"));
+  assert.ok(verificacoes.includes("2026-09-05T23:00:00.000Z"));
+});
+
+test("ativa a rechecagem apenas nos primeiros dez segundos das viradas", () => {
+  assert.equal(estaNaJanelaDeTroca(new Date(2026, 8, 5, 22, 0, 0)), true);
+  assert.equal(estaNaJanelaDeTroca(new Date(2026, 8, 5, 22, 30, 10)), true);
+  assert.equal(estaNaJanelaDeTroca(new Date(2026, 8, 5, 22, 30, 11)), false);
+  assert.equal(estaNaJanelaDeTroca(new Date(2026, 8, 5, 22, 4, 0)), false);
+});
+
+test("agenda a rechecagem para os 5 segundos da virada", () => {
+  assert.equal(
+    calcularEsperaAteRechecagem(new Date(2026, 8, 5, 22, 0, 0)),
+    5000,
+  );
+  assert.equal(
+    calcularEsperaAteRechecagem(new Date(2026, 8, 5, 22, 0, 2, 500)),
+    2500,
+  );
+  assert.equal(
+    calcularEsperaAteRechecagem(new Date(2026, 8, 5, 22, 0, 5)),
+    0,
+  );
+  assert.equal(
+    calcularEsperaAteRechecagem(new Date(2026, 8, 5, 22, 4, 0)),
+    null,
+  );
+});
+
+test("faz somente uma rechecagem na virada quando não encontra horários", async () => {
+  const esperas = [];
+  const chamadas = [];
+  const monitor = new MonitorService(() => {}, () => {}, () => {});
+  monitor.running = true;
+  monitor.ciclo = 1;
+  monitor.esperar = async (ms) => esperas.push(ms);
+  monitor.checarHorarios = async (...args) => {
+    chamadas.push(args);
+    return false;
+  };
+
+  const resultado = await monitor.checarComRechecagemNaVirada(
+    {},
+    "https://example.test/process",
+    "email",
+    "senha",
+    "https://example.test/login",
+    new Date(2026, 8, 5, 22, 0, 0),
+  );
+
+  assert.equal(resultado, false);
+  assert.equal(chamadas.length, 2);
+  assert.deepEqual(esperas, [5000]);
 });
 
 test("ignora a primeira opção quando há mais de um horário", () => {

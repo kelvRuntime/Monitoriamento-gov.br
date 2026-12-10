@@ -7,8 +7,23 @@
     "dev": "vite",
     "build": "vite build",
     "start": "node server.js",
-    "desktop": "electron .",
+    "desktop": "pnpm build && electron .",
+    "dist": "pnpm build && electron-builder",
     "test": "node --test server/monitor.test.js"
+  },
+  "build": {
+    "appId": "com.kelvruntime.econsular-monitor",
+    "productName": "eConsular Monitor",
+    "files": [
+      "electron-main.js",
+      "server.js",
+      "server/**/*",
+      "dist/**/*",
+      "node_modules/**/*"
+    ],
+    "win": {
+      "target": "nsis"
+    }
   },
   "keywords": [],
   "author": "",
@@ -22,6 +37,7 @@
   "devDependencies": {
     "@vitejs/plugin-react": "^6.1.1",
     "electron": "^45.6.0",
+    "electron-builder": "^26.18.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "vite": "^8.2.2"

@@ -61,6 +61,17 @@ export function calcularProximaVerificacao(agora, intervaloMinutos) {
     : proximaTroca;
 }
 
+export function estaNaJanelaDeTroca(agora) {
+  return agora.getMinutes() % 30 === 0 && agora.getSeconds() <= 10;
+}
+
+export function calcularEsperaAteRechecagem(agora) {
+  if (!estaNaJanelaDeTroca(agora)) return null;
+  const milissegundosDesdeVirada =
+    agora.getSeconds() * 1000 + agora.getMilliseconds();
+  return Math.max(0, 5000 - milissegundosDesdeVirada);
+}
+
 export function escolherIndiceHorario(quantidadeOpcoes, aleatorio = Math.random()) {
   if (quantidadeOpcoes <= 1) return 0;
   return 1 + Math.floor(aleatorio * (quantidadeOpcoes - 1));
@@ -415,6 +426,49 @@ export class MonitorService {
     return { confirmed: false };
   }
 
+  async checarComRechecagemNaVirada(
+    page,
+    urlAgendamento,
+    email,
+    senha,
+    urlLogin,
+    inicioCiclo,
+  ) {
+    let resultado = await this.checarHorarios(
+      page,
+      urlAgendamento,
+      email,
+      senha,
+      urlLogin,
+    );
+    const esperaAteRechecagem =
+      calcularEsperaAteRechecagem(inicioCiclo);
+
+    if (
+      resultado !== false ||
+      !this.running ||
+      esperaAteRechecagem === null
+    ) {
+      return resultado;
+    }
+
+    this.emitLog(
+      `Nenhum horário encontrado na virada; aguardando até os 5 segundos para uma rechecagem única.`,
+    );
+    await this.esperar(esperaAteRechecagem);
+    if (!this.running) return resultado;
+
+    this.emitLog(`Executando rechecagem do ciclo ${this.ciclo}.`);
+    resultado = await this.checarHorarios(
+      page,
+      urlAgendamento,
+      email,
+      senha,
+      urlLogin,
+    );
+    return resultado;
+  }
+
   async start(config) {
     const { email, senha, urlProcesso, intervaloMinutos, headless } = config;
     const urlLogin = "https://ec-portoprincipe.itamaraty.gov.br/login";
@@ -436,7 +490,7 @@ export class MonitorService {
     this.headless = headless;
     this.emitStatus({ text: "Iniciando o navegador...", type: "INFO" });
     this.emitLog(
-      `Monitor configurado para checar a cada ${intervaloMinutos} minuto(s), priorizando os horários de troca :00 e :30.`,
+      `Monitor configurado para checar a cada ${intervaloMinutos} minuto(s), priorizando :00 e :30, com uma rechecagem após 5 segundos nessas viradas.`,
     );
 
     try {
@@ -447,14 +501,16 @@ export class MonitorService {
         let houveErro = false;
         this.ciclo += 1;
         this.emitLog(`Iniciando ciclo ${this.ciclo} de verificação.`);
+        const inicioCiclo = new Date();
 
         try {
-          resultado = await this.checarHorarios(
+          resultado = await this.checarComRechecagemNaVirada(
             this.page,
             urlProcesso,
             email,
             senha,
             urlLogin,
+            inicioCiclo,
           );
         } catch (err) {
           houveErro = true;
@@ -467,6 +523,8 @@ export class MonitorService {
             await this.iniciarNavegador(email, senha, urlLogin);
           }
         }
+
+        if (!this.running) break;
 
         if (resultado.confirmed) {
           this.emitLog("Vaga liberada detectada no sistema.");

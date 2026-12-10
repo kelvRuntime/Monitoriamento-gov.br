@@ -1,13 +1,23 @@
 import { app, BrowserWindow } from "electron";
+import express from "express";
 import { createServer } from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { setupWebSocket } from "./server/websocket.js";
-import { createServer as createViteServer } from "vite";
 
+const appDirectory = path.dirname(fileURLToPath(import.meta.url));
+const webApp = express();
+const server = createServer(webApp);
 let mainWindow;
-let backendServer;
-let viteServer;
 
-function createWindow(url) {
+webApp.use(express.static(path.join(appDirectory, "dist")));
+webApp.get("/{*splat}", (req, res) => {
+  res.sendFile(path.join(appDirectory, "dist", "index.html"));
+});
+
+setupWebSocket(server);
+
+function createWindow() {
   mainWindow = new BrowserWindow({
     width: 800,
     height: 600,
@@ -17,46 +27,25 @@ function createWindow(url) {
     },
   });
 
-  mainWindow.loadURL(url);
+  mainWindow.loadURL("http://127.0.0.1:3000");
 
   mainWindow.on("closed", () => {
     mainWindow = null;
   });
 }
 
-async function startBackend() {
-  backendServer = createServer();
-  setupWebSocket(backendServer);
-
-  await new Promise((resolve, reject) => {
-    backendServer.once("error", reject);
-    backendServer.listen(3000, "127.0.0.1", resolve);
+app
+  .whenReady()
+  .then(() => {
+    server.listen(3000, "127.0.0.1", createWindow);
+  })
+  .catch((error) => {
+    console.error("Failed to start desktop application:", error);
+    app.quit();
   });
-}
-
-async function startApp() {
-  await startBackend();
-
-  viteServer = await createViteServer({
-    server: {
-      host: "127.0.0.1",
-      port: 5173,
-      strictPort: true,
-    },
-  });
-  await viteServer.listen();
-
-  createWindow(viteServer.resolvedUrls.local[0]);
-}
-
-app.whenReady().then(startApp).catch((error) => {
-  console.error("Failed to start desktop application:", error);
-  app.quit();
-});
 
 app.on("before-quit", () => {
-  void viteServer?.close();
-  backendServer?.close();
+  server.close();
 });
 
 app.on("window-all-closed", () => {
@@ -67,8 +56,6 @@ app.on("window-all-closed", () => {
 
 app.on("activate", () => {
   if (BrowserWindow.getAllWindows().length === 0) {
-    if (viteServer?.resolvedUrls.local[0]) {
-      createWindow(viteServer.resolvedUrls.local[0]);
-    }
+    createWindow();
   }
 });

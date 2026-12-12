@@ -21,13 +21,18 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 800,
     height: 600,
+
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
     },
   });
 
-  mainWindow.loadURL("http://127.0.0.1:3000");
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    throw new Error("Desktop server is not listening on a TCP port.");
+  }
+  mainWindow.loadURL(`http://127.0.0.1:${address.port}`);
 
   mainWindow.on("closed", () => {
     mainWindow = null;
@@ -37,7 +42,11 @@ function createWindow() {
 app
   .whenReady()
   .then(() => {
-    server.listen(3000, "127.0.0.1", createWindow);
+    server.on("error", (error) => {
+      console.error("Failed to start desktop server:", error);
+      app.quit();
+    });
+    server.listen(0, "127.0.0.1", createWindow);
   })
   .catch((error) => {
     console.error("Failed to start desktop application:", error);

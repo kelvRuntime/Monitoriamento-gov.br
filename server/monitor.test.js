@@ -8,6 +8,7 @@ import {
   escolherIndiceHorario,
   MonitorService,
   paginaIndicaConfirmacao,
+  paginaIndicaHorarioIndisponivel,
   textoIndicaBotaoAgendamento,
   textoIndicaConfirmacaoAgendamento,
 } from "./monitor.js";
@@ -34,6 +35,22 @@ test("reconhece a mensagem final real do agendamento", () => {
     paginaIndicaConfirmacao("Votre rendez-vous est fixé le 05/11/2026."),
     true,
   );
+});
+
+test("reconhece a resposta explícita de horário indisponível", () => {
+  assert.equal(
+    paginaIndicaHorarioIndisponivel(
+      "https://ec-portoprincipe.itamaraty.gov.br/process?id=123&unavailable=1",
+    ),
+    true,
+  );
+  assert.equal(
+    paginaIndicaHorarioIndisponivel(
+      "https://ec-portoprincipe.itamaraty.gov.br/process?id=123&unavailable=0",
+    ),
+    false,
+  );
+  assert.equal(paginaIndicaHorarioIndisponivel("invalid-url"), false);
 });
 
 test("calcula o próximo horário :30 dentro da hora", () => {
@@ -147,6 +164,140 @@ test("faz somente uma rechecagem na virada quando não encontra horários", asyn
   assert.equal(resultado, false);
   assert.equal(chamadas.length, 2);
   assert.deepEqual(esperas, [5000]);
+});
+
+test("reverifica imediatamente uma recusa explícita e continua monitorando", async () => {
+  const monitor = new MonitorService(() => {}, () => {}, () => {});
+  let rechecagens = 0;
+  let esperouProximoCiclo = false;
+  monitor.iniciarNavegador = async () => {};
+  monitor.checarComRechecagemNaVirada = async () => ({
+    clicked: true,
+    confirmed: false,
+    retryable: true,
+  });
+  monitor.checarHorarios = async () => {
+    rechecagens += 1;
+    return false;
+  };
+  monitor.esperarProximaVerificacao = async () => {
+    esperouProximoCiclo = true;
+    monitor.running = false;
+  };
+  monitor.stop = async () => {};
+
+  await monitor.start({
+    email: "test@example.com",
+    senha: "password",
+    urlProcesso: "https://example.test/process",
+    intervaloMinutos: 4,
+  });
+
+  assert.equal(rechecagens, 1);
+  assert.equal(esperouProximoCiclo, true);
+  assert.equal(monitor.reviewRequired, false);
+});
+
+test("escolhe outra data e outro horário após a rejeição", async () => {
+  const monitor = new MonitorService(() => {}, () => {}, () => {});
+  const valoresPorSelect = [[], []];
+  const opcoesPorSelect = [
+    [
+      { value: "date-1", text: "10/02/2027" },
+      { value: "date-2", text: "11/02/2027" },
+    ],
+    [
+      { value: "time-1", text: "14h00" },
+      { value: "time-2", text: "15h00" },
+    ],
+  ];
+  const selects = {
+    count: async () => opcoesPorSelect.length,
+    nth(index) {
+      return {
+        locator: () => ({
+          count: async () => opcoesPorSelect[index].length,
+          nth(optionIndex) {
+            const option = opcoesPorSelect[index][optionIndex];
+            return {
+              getAttribute: async (name) =>
+                name === "value" ? option.value : null,
+              innerText: async () => option.text,
+            };
+          },
+        }),
+        selectOption: async (value) => {
+          valoresPorSelect[index].push(value);
+        },
+      };
+    },
+  };
+  const page = {
+    locator: () => selects,
+    waitForTimeout: async () => {},
+  };
+
+  await monitor.selecionarHorario(page);
+  const primeiraSelecao = monitor.ultimaSelecao;
+  await monitor.selecionarHorario(page, true);
+
+  assert.notDeepEqual(monitor.ultimaSelecao, primeiraSelecao);
+  assert.notEqual(valoresPorSelect[0][0], valoresPorSelect[0][1]);
+  assert.notEqual(valoresPorSelect[1][0], valoresPorSelect[1][1]);
+});
+
+test("não permite reenviar a mesma combinação se não houver alternativa", async () => {
+  const monitor = new MonitorService(() => {}, () => {}, () => {});
+  let selecoesDOM = 0;
+  const option = {
+    getAttribute: async (name) => (name === "value" ? "date-1" : null),
+    innerText: async () => "10/02/2027",
+  };
+  const select = {
+    locator: () => ({
+      count: async () => 1,
+      nth: () => option,
+    }),
+    selectOption: async () => {
+      selecoesDOM += 1;
+    },
+  };
+  const page = {
+    locator: () => ({
+      count: async () => 1,
+      nth: () => select,
+    }),
+    waitForTimeout: async () => {},
+  };
+
+  await monitor.selecionarHorario(page);
+  const repeticao = await monitor.selecionarHorario(page, true);
+
+  assert.equal(repeticao, 0);
+  assert.equal(monitor.selecaoJaRecusada, true);
+  assert.equal(selecoesDOM, 2);
+});
+
+test("não reinicia o navegador se o monitor foi parado durante um erro", async () => {
+  const monitor = new MonitorService(() => {}, () => {}, () => {});
+  let inicializacoes = 0;
+  monitor.iniciarNavegador = async () => {
+    inicializacoes += 1;
+  };
+  monitor.checarComRechecagemNaVirada = async () => {
+    monitor.running = false;
+    throw new Error("aborted");
+  };
+  monitor.stop = async () => {};
+
+  await monitor.start({
+    email: "test@example.com",
+    senha: "password",
+    urlProcesso: "https://example.test/process",
+    intervaloMinutos: 4,
+  });
+
+  assert.equal(inicializacoes, 1);
 });
 
 test("ignora a primeira opção quando há mais de um horário", () => {

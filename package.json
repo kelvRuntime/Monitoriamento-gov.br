@@ -9,7 +9,7 @@
     "start": "node server.js",
     "desktop": "pnpm build && electron .",
     "dist": "pnpm build && electron-builder",
-    "test": "node --test server/monitor.test.js"
+    "test": "node --test"
   },
   "build": {
     "appId": "com.kelvruntime.econsular-monitor",
@@ -18,11 +18,14 @@
       "electron-main.js",
       "server.js",
       "server/**/*",
+      "public/css/assets/icon.png",
+      "public/css/assets/icon.ico",
       "dist/**/*",
       "node_modules/**/*"
     ],
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "icon": "public/css/assets/icon.ico"
     }
   },
   "keywords": [],

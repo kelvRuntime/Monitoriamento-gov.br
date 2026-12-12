@@ -38,6 +38,18 @@ const TEXTOS = {
     statusStopped: "Monitoramento parado.",
     statusSlotFound:
       "Vaga encontrada. Navegador mantido aberto para conferência.",
+    statusNextCheckAt: "Próxima checagem às {time}.",
+    statusInvalidInterval: "Intervalo inválido. Use pelo menos 1 minuto.",
+    statusNoSlotsAtChange:
+      "Sem horários no momento. Próxima verificação programada.",
+    statusTemporaryErrorAtChange:
+      "Erro temporário. Nova tentativa programada.",
+    statusManualReview:
+      "Agendamento enviado sem confirmação. Confira a página antes de tentar novamente.",
+    statusActionSent:
+      "Ação enviada. Navegador mantido aberto para conferência.",
+    statusRepeatedSlot:
+      "A mesma opção já foi recusada. Próxima verificação programada.",
     statusMonitorError: "Erro no monitor: {message}",
     statusConfirmed: "✅ AGENDAMENTO CONFIRMADO COM SUCESSO!",
     statusUnconfirmed: "⚠️ AÇÃO ENVIADA, MAS A CONFIRMAÇÃO NÃO FOI COMPROVADA.",
@@ -78,6 +90,18 @@ const TEXTOS = {
     statusStopped: "Surveillance arrêtée.",
     statusSlotFound:
       "Créneau trouvé. Navigateur conservé ouvert pour vérification.",
+    statusNextCheckAt: "Prochaine vérification à {time}.",
+    statusInvalidInterval: "Intervalle invalide. Utilisez au moins 1 minute.",
+    statusNoSlotsAtChange:
+      "Aucun créneau pour le moment. Une nouvelle vérification est programmée.",
+    statusTemporaryErrorAtChange:
+      "Erreur temporaire. Une nouvelle tentative est programmée.",
+    statusManualReview:
+      "Demande envoyée sans confirmation. Vérifiez la page avant de réessayer.",
+    statusActionSent:
+      "Action envoyée. Navigateur conservé ouvert pour vérification.",
+    statusRepeatedSlot:
+      "La même option a déjà été refusée. Une nouvelle vérification est programmée.",
     statusMonitorError: "Erreur du moniteur : {message}",
     statusConfirmed: "✅ RENDEZ-VOUS CONFIRMÉ AVEC SUCCÈS !",
     statusUnconfirmed:
@@ -117,6 +141,17 @@ const TEXTOS = {
     statusTemporaryError: "Temporary error. Retrying in {minutes} min.",
     statusStopped: "Monitoring stopped.",
     statusSlotFound: "Appointment found. Browser kept open for review.",
+    statusNextCheckAt: "Next check at {time}.",
+    statusInvalidInterval: "Invalid interval. Use at least 1 minute.",
+    statusNoSlotsAtChange:
+      "No appointments at the moment. Another check is scheduled.",
+    statusTemporaryErrorAtChange:
+      "Temporary error. Another attempt is scheduled.",
+    statusManualReview:
+      "Appointment request sent without confirmation. Check the page before trying again.",
+    statusActionSent: "Action sent. Browser kept open for review.",
+    statusRepeatedSlot:
+      "The same option was already rejected. Another check is scheduled.",
     statusMonitorError: "Monitor error: {message}",
     statusConfirmed: "✅ APPOINTMENT CONFIRMED SUCCESSFULLY!",
     statusUnconfirmed: "⚠️ ACTION SENT, BUT CONFIRMATION WAS NOT VERIFIED.",
@@ -151,10 +186,35 @@ export function translateStatus(status, language) {
     "Monitoramento parado.": "statusStopped",
     "Vaga encontrada. Navegador mantido aberto para conferência.":
       "statusSlotFound",
+    "Intervalo inválido. Use pelo menos 1 minuto.": "statusInvalidInterval",
+    "Ação enviada, mas o agendamento precisa de conferência manual.":
+      "statusManualReview",
+    "Ação enviada. Navegador mantido aberto para conferência.":
+      "statusActionSent",
+    "A mesma opção já foi recusada. Próxima verificação programada.":
+      "statusRepeatedSlot",
   };
   const key = keyByText[text];
   if (key) return { ...status, text: getText(language, key) };
 
+  if (/^Próxima checagem às .+\.$/i.test(text)) {
+    return {
+      ...status,
+      text: getText(language, "statusNextCheckAt").replace(
+        "{time}",
+        text.replace(/^Próxima checagem às /i, "").replace(/\.$/, ""),
+      ),
+    };
+  }
+  if (/^Sem horários no momento\. Próxima checagem no próximo horário de troca\.$/i.test(text)) {
+    return { ...status, text: getText(language, "statusNoSlotsAtChange") };
+  }
+  if (/^Erro temporário\. Nova tentativa no próximo horário de troca\.$/i.test(text)) {
+    return {
+      ...status,
+      text: getText(language, "statusTemporaryErrorAtChange"),
+    };
+  }
   if (/^Sem horários no momento\./i.test(text)) {
     return {
       ...status,
@@ -217,20 +277,56 @@ const LOG_TRADUCOES = {
     en: "The page did not confirm availability or show appointment selectors.",
   },
   "A página retornou uma mensagem de erro após o agendamento.": {
-    fr: "La page a renvoyé un message d'erreur après le rendez-vous.",
-    en: "The page returned an error message after booking.",
+    fr: "La page a renvoyé un message d'erreur après la demande de rendez-vous.",
+    en: "The page returned an error message after the appointment request.",
   },
   "A página não exibiu uma mensagem conhecida de confirmação.": {
     fr: "La page n'a affiché aucun message de confirmation connu.",
     en: "The page did not show a known confirmation message.",
   },
+  "Disponibilidade indicada, mas nenhum horário selecionável foi encontrado; nenhum agendamento foi enviado.": {
+    fr: "Disponibilité détectée, mais aucun créneau sélectionnable n'a été trouvé ; aucune demande n'a été envoyée.",
+    en: "Availability was indicated, but no selectable time was found; no appointment request was sent.",
+  },
+  "Horário detectado, mas o botão para abrir a confirmação não foi encontrado.": {
+    fr: "Un créneau a été détecté, mais le bouton permettant d'ouvrir la confirmation est introuvable.",
+    en: "A time was detected, but the button to open the confirmation was not found.",
+  },
+  "O botão de agendamento foi clicado, mas o modal não abriu.": {
+    fr: "Le bouton de rendez-vous a été cliqué, mais la fenêtre de confirmation ne s'est pas ouverte.",
+    en: "The appointment button was clicked, but the confirmation dialog did not open.",
+  },
+  "Modal de agendamento aberto, mas o botão afirmativo não foi encontrado.": {
+    fr: "La fenêtre de rendez-vous s'est ouverte, mais le bouton de confirmation est introuvable.",
+    en: "The appointment dialog opened, but its confirmation button was not found.",
+  },
+  "O site recusou o horário como indisponível; rechecando a disponibilidade uma vez agora.": {
+    fr: "Le site a refusé le créneau comme indisponible ; nouvelle vérification immédiate de la disponibilité.",
+    en: "The site rejected the time as unavailable; checking availability once more now.",
+  },
+  "A vaga continua indisponível após a rechecagem; próxima busca seguirá o intervalo configurado.": {
+    fr: "Le créneau reste indisponible après cette vérification ; la prochaine recherche suivra l'intervalle configuré.",
+    en: "The slot is still unavailable after rechecking; the next search will follow the configured interval.",
+  },
+  "A combinação de data e horário já foi recusada; ela não será enviada novamente.": {
+    fr: "Cette combinaison de date et d'heure a déjà été refusée ; elle ne sera pas envoyée à nouveau.",
+    en: "This date and time combination was already rejected; it will not be submitted again.",
+  },
+  "A combinação recusada foi ignorada; o monitor continuará no intervalo configurado.": {
+    fr: "La combinaison refusée a été ignorée ; la surveillance continuera selon l'intervalle configuré.",
+    en: "The rejected combination was skipped; monitoring will continue at the configured interval.",
+  },
+  "Monitoramento pausado para evitar uma segunda tentativa automática sem confirmação.": {
+    fr: "La surveillance est en pause pour éviter une deuxième tentative automatique sans confirmation.",
+    en: "Monitoring is paused to avoid a second automatic attempt without confirmation.",
+  },
+  "Página do Chromium foi fechada inesperadamente.": {
+    fr: "La page Chromium s'est fermée de manière inattendue.",
+    en: "The Chromium page closed unexpectedly.",
+  },
   "Disponibilidade detectada": {
     fr: "Disponibilité détectée",
     en: "Availability detected",
-  },
-  "Vaga liberada detectada no sistema.": {
-    fr: "Un créneau disponible a été détecté dans le système.",
-    en: "An available appointment was detected in the system.",
   },
 };
 
@@ -239,6 +335,10 @@ const LOGS_IMPORTANTES = [
   /Iniciando ciclo/i,
   /Ciclo .* (concluído|terminou)/i,
   /sem horários disponíveis/i,
+  /indisponível após a rechecagem/i,
+  /recusou o horário/i,
+  /combinação .* já foi recusada/i,
+  /combinação recusada foi ignorada/i,
   /Disponibilidade detectada/i,
   /Opção .* selecionada/i,
   /AGENDAMENTO CONFIRMADO/i,
@@ -250,6 +350,7 @@ const LOGS_IMPORTANTES = [
   /falha/i,
   /desconectado/i,
   /fechada inesperadamente/i,
+  /monitoramento pausado/i,
 ];
 
 export function isImportantLog(log) {
@@ -266,10 +367,10 @@ export function translateLog(log, language) {
   let translated = LOG_TRADUCOES[message]?.[language] || message;
   const dynamicTranslations = [
     [
-      /^Monitor configurado para checar a cada (.+) minuto\(s\)\.$/,
+      /^Monitor configurado para checar a cada (.+) minuto\(s\), priorizando :00 e :30, com uma rechecagem após 5 segundos nessas viradas\.$/,
       {
-        fr: "Surveillance configurée pour vérifier toutes les {value} minute(s).",
-        en: "Monitoring configured to check every {value} minute(s).",
+        fr: "Surveillance configurée pour vérifier toutes les {value} minute(s), en privilégiant :00 et :30 avec une nouvelle vérification après 5 secondes.",
+        en: "Monitoring configured to check every {value} minute(s), prioritizing :00 and :30 with one recheck after 5 seconds.",
       },
     ],
     [
@@ -305,6 +406,62 @@ export function translateLog(log, language) {
       {
         fr: "Option {value} sélectionnée: {extra}",
         en: "Option {value} selected: {extra}",
+      },
+    ],
+    [
+      /^Executando rechecagem do ciclo (\d+)\.$/,
+      {
+        fr: "Nouvelle vérification du cycle {value}.",
+        en: "Rechecking cycle {value}.",
+      },
+    ],
+    [
+      /^Botão de agendamento clicado: (.+)$/,
+      {
+        fr: "Bouton de rendez-vous cliqué : {value}",
+        en: "Appointment button clicked: {value}",
+      },
+    ],
+    [
+      /^Confirmação do agendamento clicada: (.+)$/,
+      {
+        fr: "Bouton de confirmation du rendez-vous cliqué : {value}",
+        en: "Appointment confirmation button clicked: {value}",
+      },
+    ],
+    [
+      /^AGENDAMENTO CONFIRMADO\. Página final: (.+)$/,
+      {
+        fr: "RENDEZ-VOUS CONFIRMÉ. Page finale : {value}",
+        en: "APPOINTMENT CONFIRMED. Final page: {value}",
+      },
+    ],
+    [
+      /^Confirmação não comprovada após o clique\. Página atual: (.+)$/,
+      {
+        fr: "Confirmation non vérifiée après le clic. Page actuelle : {value}",
+        en: "Confirmation was not verified after the click. Current page: {value}",
+      },
+    ],
+    [
+      /^Erro durante a verificação: (.+)$/,
+      {
+        fr: "Erreur pendant la vérification : {value}",
+        en: "Error during check: {value}",
+      },
+    ],
+    [
+      /^Erro JavaScript na página: (.+)$/,
+      {
+        fr: "Erreur JavaScript sur la page : {value}",
+        en: "JavaScript error on page: {value}",
+      },
+    ],
+    [
+      /^Requisição falhou: (.+)$/,
+      {
+        fr: "Échec de la requête : {value}",
+        en: "Request failed: {value}",
       },
     ],
   ];

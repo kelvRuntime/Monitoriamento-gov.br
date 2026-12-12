@@ -43,6 +43,14 @@ export function paginaIndicaConfirmacao(texto, url = "") {
   );
 }
 
+export function paginaIndicaHorarioIndisponivel(url = "") {
+  try {
+    return new URL(url).searchParams.get("unavailable") === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function calcularProximoHorarioTroca(agora = new Date()) {
   const proximo = new Date(agora);
   proximo.setSeconds(0, 0);
@@ -92,6 +100,10 @@ export class MonitorService {
     this.ciclo = 0;
     this.context = null;
     this.page = null;
+    this.ultimaSelecao = null;
+    this.evitarUltimaSelecao = false;
+    this.selecoesRecusadas = new Set();
+    this.selecaoJaRecusada = false;
   }
 
   async esperar(ms) {
@@ -184,13 +196,69 @@ export class MonitorService {
     }
   }
 
+  async aguardarResultadoBusca(page) {
+    try {
+      await page.waitForFunction(
+        ({ textosSemHorario, textosDisponibilidade }) => {
+          const texto = document.body?.innerText.toLocaleLowerCase() || "";
+          const selectVisivel = [...document.querySelectorAll("select")].some(
+            (select) => {
+              const style = window.getComputedStyle(select);
+              return (
+                style.display !== "none" &&
+                style.visibility !== "hidden" &&
+                select.getClientRects().length > 0
+              );
+            },
+          );
+          return (
+            selectVisivel ||
+            textosSemHorario.some((item) => texto.includes(item)) ||
+            textosDisponibilidade.some((item) => texto.includes(item))
+          );
+        },
+        {
+          textosSemHorario: TEXTOS_SEM_HORARIO.map((texto) =>
+            texto.toLocaleLowerCase(),
+          ),
+          textosDisponibilidade: TEXTOS_DISPONIBILIDADE,
+        },
+        { timeout: 2000 },
+      );
+    } catch (error) {
+      if (error.name !== "TimeoutError") throw error;
+    }
+  }
+
+  async aguardarResultadoAgendamento(page) {
+    try {
+      await page.waitForFunction(
+        ({ textoConfirmacao, textoErro }) => {
+          const texto = document.body?.innerText || "";
+          return (
+            new RegExp(textoConfirmacao, "i").test(texto) ||
+            new RegExp(textoErro, "i").test(texto) ||
+            new URL(location.href).searchParams.get("unavailable") === "1"
+          );
+        },
+        {
+          textoConfirmacao: TEXTO_CONFIRMACAO.source,
+          textoErro: TEXTO_ERRO_AGENDAMENTO.source,
+        },
+        { timeout: 2000 },
+      );
+    } catch (error) {
+      if (error.name !== "TimeoutError") throw error;
+    }
+  }
+
   async checarHorarios(page, urlAgendamento, email, senha, urlLogin) {
     this.emitStatus({
       text: "Verificando horários no sistema...",
       type: "INFO",
     });
     await page.goto(urlAgendamento, { waitUntil: "domcontentloaded" });
-    await this.esperar(2000);
+    await this.aguardarResultadoBusca(page);
     this.emitLog(`Página de agendamento: ${page.url()}`);
 
     if (page.url().includes("/login")) {
@@ -200,7 +268,7 @@ export class MonitorService {
       });
       await this.fazerLogin(page, email, senha, urlLogin);
       await page.goto(urlAgendamento, { waitUntil: "domcontentloaded" });
-      await this.esperar(2000);
+      await this.aguardarResultadoBusca(page);
     }
 
     const textPagina = await page.innerText("body");
@@ -231,6 +299,9 @@ export class MonitorService {
     );
     const selecionados = await this.selecionarHorario(page);
     if (selecionados === 0) {
+      if (this.selecaoJaRecusada) {
+        return { detected: true, confirmed: false, duplicate: true };
+      }
       this.emitLog(
         "Disponibilidade indicada, mas nenhum horário selecionável foi encontrado; nenhum agendamento foi enviado.",
       );
@@ -264,9 +335,11 @@ export class MonitorService {
     return false;
   }
 
-  async selecionarHorario(page) {
+  async selecionarHorario(page, evitarUltimaSelecao = this.evitarUltimaSelecao) {
     const selects = page.locator("select:visible");
     let selecionados = 0;
+    const valoresSelecionados = [];
+    this.selecaoJaRecusada = false;
 
     for (let index = 0; index < (await selects.count()); index += 1) {
       const select = selects.nth(index);
@@ -291,11 +364,22 @@ export class MonitorService {
       }
 
       if (opcoesSelecionaveis.length > 0) {
+        const opcoesAlternativas =
+          evitarUltimaSelecao && this.ultimaSelecao?.[index] !== undefined
+            ? opcoesSelecionaveis.filter(
+                ({ value }) => value !== this.ultimaSelecao[index],
+              )
+            : opcoesSelecionaveis;
+        const opcoesParaSelecionar =
+          opcoesAlternativas.length > 0
+            ? opcoesAlternativas
+            : opcoesSelecionaveis;
         const valorSelecionavel =
-          opcoesSelecionaveis[
-            escolherIndiceHorario(opcoesSelecionaveis.length)
+          opcoesParaSelecionar[
+            escolherIndiceHorario(opcoesParaSelecionar.length)
           ];
         await select.selectOption(valorSelecionavel.value);
+        valoresSelecionados.push(valorSelecionavel.value);
         selecionados += 1;
         this.emitLog(
           `Opção ${selecionados} selecionada: ${valorSelecionavel.text}`,
@@ -304,8 +388,27 @@ export class MonitorService {
       }
     }
 
+    const assinatura = JSON.stringify(valoresSelecionados);
+    if (
+      evitarUltimaSelecao &&
+      (this.selecoesRecusadas.has(assinatura) ||
+        (this.ultimaSelecao &&
+          valoresSelecionados.length === this.ultimaSelecao.length &&
+          valoresSelecionados.every(
+            (value, index) => value === this.ultimaSelecao[index],
+          )))
+    ) {
+      this.selecaoJaRecusada = true;
+      this.emitLog(
+        "A combinação de data e horário já foi recusada; ela não será enviada novamente.",
+      );
+      return 0;
+    }
+
     if (selecionados === 0) {
       this.emitLog("Nenhuma opção selecionável foi encontrada no calendário.");
+    } else {
+      this.ultimaSelecao = valoresSelecionados;
     }
 
     return selecionados;
@@ -347,9 +450,13 @@ export class MonitorService {
 
     this.emitLog(`Botão de agendamento clicado: ${textoBotaoAbrir}`);
     await botaoAbrir.click();
-    await page.waitForTimeout(400);
 
     const modal = page.locator('.modal.show, [role="dialog"]:visible').last();
+    try {
+      await modal.waitFor({ state: "visible", timeout: 2000 });
+    } catch (error) {
+      if (error.name !== "TimeoutError") throw error;
+    }
     if (!(await modal.count())) {
       this.emitLog(
         "O botão de agendamento foi clicado, mas o modal não abriu.",
@@ -381,7 +488,7 @@ export class MonitorService {
           .catch(() => {}),
         botao.click(),
       ]);
-      await page.waitForTimeout(1500);
+      await this.aguardarResultadoAgendamento(page);
 
       const resultado = await this.verificarConfirmacao(page);
       if (resultado.confirmed) {
@@ -423,7 +530,10 @@ export class MonitorService {
         "A página não exibiu uma mensagem conhecida de confirmação.",
       );
     }
-    return { confirmed: false };
+    return {
+      confirmed: false,
+      retryable: paginaIndicaHorarioIndisponivel(page.url()),
+    };
   }
 
   async checarComRechecagemNaVirada(
@@ -487,6 +597,9 @@ export class MonitorService {
     this.slotFound = false;
     this.reviewRequired = false;
     this.ciclo = 0;
+    this.ultimaSelecao = null;
+    this.evitarUltimaSelecao = false;
+    this.selecoesRecusadas.clear();
     this.headless = headless;
     this.emitStatus({ text: "Iniciando o navegador...", type: "INFO" });
     this.emitLog(
@@ -512,6 +625,29 @@ export class MonitorService {
             urlLogin,
             inicioCiclo,
           );
+          if (resultado.retryable && this.running) {
+            if (this.ultimaSelecao) {
+              if (this.selecoesRecusadas.size >= 100) {
+                this.selecoesRecusadas.delete(
+                  this.selecoesRecusadas.values().next().value,
+                );
+              }
+              this.selecoesRecusadas.add(
+                JSON.stringify(this.ultimaSelecao),
+              );
+            }
+            this.evitarUltimaSelecao = true;
+            this.emitLog(
+              "O site recusou o horário como indisponível; rechecando a disponibilidade uma vez agora.",
+            );
+            resultado = await this.checarHorarios(
+              this.page,
+              urlProcesso,
+              email,
+              senha,
+              urlLogin,
+            );
+          }
         } catch (err) {
           houveErro = true;
           this.emitLog(`Erro durante a verificação: ${err.message}`);
@@ -519,7 +655,10 @@ export class MonitorService {
             text: "Falha de conexão na verificação. Tentando no próximo ciclo.",
             type: "ERROR",
           });
-          if (!this.browser?.isConnected() || this.page?.isClosed()) {
+          if (
+            this.running &&
+            (!this.browser?.isConnected() || this.page?.isClosed())
+          ) {
             await this.iniciarNavegador(email, senha, urlLogin);
           }
         }
@@ -531,6 +670,36 @@ export class MonitorService {
           this.slotFound = true;
           this.onVagaEncontrada();
           break;
+        } else if (resultado.clicked && resultado.retryable) {
+          this.emitLog(
+            "A vaga continua indisponível após a rechecagem; próxima busca seguirá o intervalo configurado.",
+          );
+          const proximaVerificacao = calcularProximaVerificacao(
+            new Date(),
+            intervalo,
+          );
+          this.emitStatus({
+            text: "Sem horários no momento. Próxima checagem no próximo horário de troca.",
+            type: "INFO",
+            cycle: this.ciclo,
+            nextCheckAt: proximaVerificacao.toISOString(),
+          });
+          await this.esperarProximaVerificacao(intervalo);
+        } else if (resultado.duplicate) {
+          this.emitLog(
+            "A combinação recusada foi ignorada; o monitor continuará no intervalo configurado.",
+          );
+          const proximaVerificacao = calcularProximaVerificacao(
+            new Date(),
+            intervalo,
+          );
+          this.emitStatus({
+            text: "A mesma opção já foi recusada. Próxima verificação programada.",
+            type: "INFO",
+            cycle: this.ciclo,
+            nextCheckAt: proximaVerificacao.toISOString(),
+          });
+          await this.esperarProximaVerificacao(intervalo);
         } else if (resultado.clicked) {
           this.reviewRequired = true;
           this.emitStatus({

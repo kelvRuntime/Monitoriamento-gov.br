@@ -11,6 +11,7 @@ const server = createServer(webApp);
 let mainWindow;
 
 webApp.use(express.static(path.join(appDirectory, "dist")));
+webApp.use(express.static(path.join(appDirectory, "public")));
 webApp.get("/{*splat}", (req, res) => {
   res.sendFile(path.join(appDirectory, "dist", "index.html"));
 });
@@ -21,6 +22,7 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 800,
     height: 600,
+    icon: path.join(appDirectory, "public", "css", "assets", "icon.png"),
 
     webPreferences: {
       nodeIntegration: false,

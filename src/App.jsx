@@ -6,14 +6,17 @@ import { Terminal } from "./components/Terminal";
 import { AlarmBanner } from "./components/AlarmBanner";
 import { useSocket } from "./hooks/useSocket";
 import { useAudioAlarm } from "./hooks/useAudioAlarm";
-import { getText, translateStatus } from "./i18n";
+import { IDIOMAS, translateStatus } from "./i18n";
 
 export function App() {
-  const [language, setLanguage] = useState(
-    () => localStorage.getItem("econsular-language") || "pt",
-  );
+  const [language, setLanguage] = useState(() => {
+    const savedLanguage = localStorage.getItem("econsular-language");
+    return IDIOMAS.some(({ code }) => code === savedLanguage)
+      ? savedLanguage
+      : "pt";
+  });
   const [currentStatus, setCurrentStatus] = useState({
-    text: getText(language, "statusReady"),
+    text: "Sistema pronto.",
     type: "INFO",
     timestamp: "",
   });
@@ -31,7 +34,6 @@ export function App() {
   const changeLanguage = (nextLanguage) => {
     setLanguage(nextLanguage);
     localStorage.setItem("econsular-language", nextLanguage);
-    setCurrentStatus((status) => translateStatus(status, nextLanguage));
   };
 
   const { logs, isRunning, sendStart, sendStop } = useSocket(
